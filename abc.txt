@@ -1,0 +1,1992 @@
+ASSIGNMENT 01
+(needs input.txt)
+
+A. Whole code pass1 and pass 2 in one file
+
+import java.io.*;
+import java.util.*;
+
+public class TwoPassAssembler {
+
+    // ---------------- MACHINE INSTRUCTIONS ----------------
+    static Set<String> instructions = new HashSet<>(Arrays.asList(
+            "STOP","ADD","SUB","MULT","MOVER","MOVEM","COMP","BC","DIV","READ","PRINT","STORE"
+    ));
+
+    // ---------------- ASSEMBLER DIRECTIVES ----------------
+    static Set<String> directives = new HashSet<>(Arrays.asList(
+            "START","END","LTORG","ORIGIN","EQU","DS","DC"
+    ));
+
+    // ---------------- TABLES ----------------
+    static Map<String, Integer> symtab = new LinkedHashMap<>(); // Symbol Table
+    static List<String> littab = new ArrayList<>();             // Literal Table
+    static List<Integer> litAddr = new ArrayList<>();           // Literal Addresses
+    static List<Integer> pooltab = new ArrayList<>();           // Pool Table
+
+    // ---------------- LOCATION COUNTER ----------------
+    static int lc = 0;
+
+    // ---------------- OPCODE TABLE ----------------
+    static Map<String, String> optab = new HashMap<>();
+
+    static {
+        optab.put("STOP", "IS,0");
+        optab.put("ADD", "IS,1");
+        optab.put("SUB", "IS,2");
+        optab.put("MULT", "IS,3");
+        optab.put("MOVER", "IS,4");
+        optab.put("MOVEM", "IS,5");
+        optab.put("COMP", "IS,6");
+        optab.put("BC", "IS,7");
+        optab.put("DIV", "IS,8");
+        optab.put("READ", "IS,9");
+        optab.put("PRINT", "IS,10");
+        optab.put("STORE", "IS,11");
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        List<String> code = new ArrayList<>();
+
+        // Read input file
+        BufferedReader br = new BufferedReader(new FileReader("input.txt"));
+        String line;
+        while ((line = br.readLine()) != null) {
+            code.add(line);
+        }
+        br.close();
+
+        System.out.println("===== PASS 1 =====");
+        pass1(code);
+
+        System.out.println("\n===== PASS 2 =====");
+        pass2(code);
+    }
+
+    // =====================================================
+    // ====================== PASS 1 ========================
+    // =====================================================
+    static void pass1(List<String> code) {
+
+        pooltab.add(0); // Initialize first pool
+
+        for (String line : code) {
+
+            String[] parts = line.replace(",", "").split("\\s+");
+
+            // START directive → initialize LC
+            if (parts[0].equals("START")) {
+                lc = Integer.parseInt(parts[1]);
+                continue;
+            }
+
+            // LABEL HANDLING
+            // If first token is not instruction/directive → it's a label
+            if (!instructions.contains(parts[0]) && !directives.contains(parts[0])) {
+                symtab.put(parts[0], lc);
+
+                // Remove label from line
+                parts = Arrays.copyOfRange(parts, 1, parts.length);
+            }
+
+            String inst = parts[0];
+
+            // LITERAL DETECTION
+            for (String p : parts) {
+                if (p.startsWith("=")) {
+                    if (!littab.contains(p)) {
+                        littab.add(p);
+                        litAddr.add(-1); // address not assigned yet
+                    }
+                }
+            }
+
+            // LTORG / END → assign literal addresses
+            if (inst.equals("LTORG") || inst.equals("END")) {
+                assignLiterals();
+
+                if (inst.equals("END")) break;
+                continue;
+            }
+
+            // DS → reserve memory
+            if (inst.equals("DS")) {
+                lc += Integer.parseInt(parts[1]);
+                continue;
+            }
+
+            // Normal instruction → increment LC
+            lc++;
+        }
+
+        // PRINT TABLES
+        System.out.println("Symbol Table:");
+        for (String s : symtab.keySet()) {
+            System.out.println(s + " -> " + symtab.get(s));
+        }
+
+        System.out.println("\nLiteral Table:");
+        for (int i = 0; i < littab.size(); i++) {
+            System.out.println(littab.get(i) + " -> " + litAddr.get(i));
+        }
+
+        System.out.println("\nPool Table:");
+        System.out.println(pooltab);
+    }
+
+    // Assign addresses to literals
+    static void assignLiterals() {
+        for (int i = 0; i < littab.size(); i++) {
+            if (litAddr.get(i) == -1) {
+                litAddr.set(i, lc++);
+            }
+        }
+        pooltab.add(littab.size());
+    }
+
+    // =====================================================
+    // ====================== PASS 2 ========================
+    // =====================================================
+    static void pass2(List<String> code) {
+
+        for (String line : code) {
+
+            String[] parts = line.replace(",", "").split("\\s+");
+
+            // START
+            if (parts[0].equals("START")) {
+                System.out.println("(AD,1) (C," + parts[1] + ")");
+                continue;
+            }
+
+            // END
+            if (parts[0].equals("END")) {
+                System.out.println("(AD,2)");
+                break;
+            }
+
+            // Remove label if present
+            if (!optab.containsKey(parts[0])) {
+                parts = Arrays.copyOfRange(parts, 1, parts.length);
+            }
+
+            String inst = parts[0];
+
+            if (optab.containsKey(inst)) {
+
+                String ic = "(" + optab.get(inst) + ")";
+                String operand = "";
+
+                // Operand handling
+                if (parts.length > 1) {
+
+                    if (symtab.containsKey(parts[1])) {
+                        int idx = new ArrayList<>(symtab.keySet()).indexOf(parts[1]) + 1;
+                        operand = "(S," + idx + ")";
+                    } else if (littab.contains(parts[1])) {
+                        int idx = littab.indexOf(parts[1]) + 1;
+                        operand = "(L," + idx + ")";
+                    }
+                }
+
+                if (parts.length > 2) {
+
+                    if (symtab.containsKey(parts[2])) {
+                        int idx = new ArrayList<>(symtab.keySet()).indexOf(parts[2]) + 1;
+                        operand = "(S," + idx + ")";
+                    } else if (littab.contains(parts[2])) {
+                        int idx = littab.indexOf(parts[2]) + 1;
+                        operand = "(L," + idx + ")";
+                    }
+                }
+
+                System.out.println(ic + " " + operand);
+            }
+        }
+    }
+}
+
+
+
+
+$$ input.txt 
+
+START 400
+LOOP READ A
+ADD A B
+NEXT SUB A B
+STORE A RESULT
+STOP
+RESULT DS 2
+END
+
+
+
+
+------------------------------------------------>
+
+B. 2 Parts 
+
+1. Pass1.java
+
+import java.io.*;
+import java.util.*;
+
+public class Pass1 {
+
+    // Set of machine instructions (used to identify opcodes)
+    static Set<String> instructions = new HashSet<>(Arrays.asList(
+            "STOP","ADD","SUB","MULT","MOVER","MOVEM","COMP","BC","DIV","READ","PRINT","STORE"
+    ));
+
+    // Set of assembler directives
+    static Set<String> directives = new HashSet<>(Arrays.asList(
+            "START","END","LTORG","ORIGIN","EQU","DS","DC"
+    ));
+
+    // Symbol Table → stores (symbol → address)
+    static Map<String, Integer> symtab = new LinkedHashMap<>();
+
+    // Literal Table → stores literals like ='5'
+    static List<String> littab = new ArrayList<>();
+
+    // Stores addresses of literals (parallel to littab)
+    static List<Integer> litAddr = new ArrayList<>();
+
+    // Pool Table → stores starting index of each literal pool
+    static List<Integer> pooltab = new ArrayList<>();
+
+    // Location Counter (LC)
+    static int lc = 0;
+
+    public static void main(String[] args) throws Exception {
+
+        // Read assembly input file
+        BufferedReader br = new BufferedReader(new FileReader("input.txt"));
+        String line;
+
+        // Initialize pool table with first pool starting index
+        pooltab.add(0);
+
+        // Read file line by line
+        while ((line = br.readLine()) != null) {
+
+            // Remove commas and split tokens
+            String[] parts = line.replace(",", "").split("\\s+");
+
+            // ---------------- START directive ----------------
+            if (parts[0].equals("START")) {
+                // Initialize LC with starting address
+                lc = Integer.parseInt(parts[1]);
+                continue;
+            }
+
+            // ---------------- LABEL HANDLING ----------------
+            // If first token is NOT instruction or directive → it's a label
+            if (!instructions.contains(parts[0]) && !directives.contains(parts[0])) {
+                symtab.put(parts[0], lc); // store label with current LC
+
+                // Remove label from parts so rest can be processed
+                parts = Arrays.copyOfRange(parts, 1, parts.length);
+            }
+
+            // Current instruction/directive
+            String inst = parts[0];
+
+            // ---------------- LITERAL DETECTION ----------------
+            // Check for literals like ='5'
+            for (String p : parts) {
+                if (p.startsWith("=")) {
+
+                    // Add only if not already present
+                    if (!littab.contains(p)) {
+                        littab.add(p);     // store literal
+                        litAddr.add(-1);   // address not assigned yet
+                    }
+                }
+            }
+
+            // ---------------- LTORG / END ----------------
+            if (inst.equals("LTORG") || inst.equals("END")) {
+
+                // Assign addresses to all pending literals
+                assignLiterals();
+
+                // If END → stop processing
+                if (inst.equals("END")) break;
+
+                continue;
+            }
+
+            // ---------------- DS (Define Storage) ----------------
+            if (inst.equals("DS")) {
+                // Reserve memory → increment LC by given size
+                lc += Integer.parseInt(parts[1]);
+                continue;
+            }
+
+            // ---------------- NORMAL INSTRUCTION ----------------
+            // Increment LC by 1 for each instruction
+            lc++;
+        }
+
+        br.close();
+
+        // ---------------- WRITE TABLES TO FILE ----------------
+        BufferedWriter bw = new BufferedWriter(new FileWriter("tables.txt"));
+
+        // Write Symbol Table
+        bw.write("SYMTAB\n");
+        for (String s : symtab.keySet()) {
+            bw.write(s + " " + symtab.get(s) + "\n");
+        }
+
+        // Write Literal Table
+        bw.write("LITTAB\n");
+        for (int i = 0; i < littab.size(); i++) {
+            bw.write(littab.get(i) + " " + litAddr.get(i) + "\n");
+        }
+
+        // Write Pool Table
+        bw.write("POOLTAB\n");
+        for (int p : pooltab) {
+            bw.write(p + "\n");
+        }
+
+        bw.close();
+
+        System.out.println("Pass 1 Completed. Tables generated in tables.txt");
+    }
+
+    // ---------------- ASSIGN ADDRESSES TO LITERALS ----------------
+    static void assignLiterals() {
+
+        // Traverse literal table
+        for (int i = 0; i < littab.size(); i++) {
+
+            // If address not assigned yet
+            if (litAddr.get(i) == -1) {
+
+                // Assign current LC
+                litAddr.set(i, lc);
+
+                // Increment LC after assigning
+                lc++;
+            }
+        }
+
+        // Add new pool starting index
+        pooltab.add(littab.size());
+    }
+}
+
+
+2. Pass2.java
+
+import java.io.*;
+import java.util.*;
+
+public class Pass2 {
+
+    // Symbol Table → loaded from Pass 1 (symbol → address)
+    static Map<String, Integer> symtab = new LinkedHashMap<>();
+
+    // Literal Table → loaded from Pass 1 (literal → address)
+    static Map<String, Integer> littab = new LinkedHashMap<>();
+
+    // Opcode Table → maps instruction → (Type, Opcode)
+    // IS = Imperative Statement
+    // AD = Assembler Directive
+    static Map<String, String> optab = new HashMap<>();
+
+    // Static block to initialize opcode table
+    static {
+        optab.put("STOP", "IS,0");
+        optab.put("ADD", "IS,1");
+        optab.put("SUB", "IS,2");
+        optab.put("MULT", "IS,3");
+        optab.put("MOVER", "IS,4");
+        optab.put("MOVEM", "IS,5");
+        optab.put("COMP", "IS,6");
+        optab.put("BC", "IS,7");
+        optab.put("DIV", "IS,8");
+        optab.put("READ", "IS,9");
+        optab.put("PRINT", "IS,10");
+        optab.put("STORE", "IS,11");
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        // Load Symbol Table and Literal Table from Pass 1 output file
+        loadTables();
+
+        // Read assembly input again
+        BufferedReader br = new BufferedReader(new FileReader("input.txt"));
+        String line;
+
+        System.out.println("\nIntermediate Code:\n");
+
+        // Process each line
+        while ((line = br.readLine()) != null) {
+
+            // Remove commas and split into tokens
+            String[] parts = line.replace(",", "").split("\\s+");
+
+            // ---------------- START ----------------
+            if (parts[0].equals("START")) {
+                // AD → Assembler Directive
+                // (AD,1) → START opcode
+                // (C,value) → constant value
+                System.out.println("(AD,1) (C," + parts[1] + ")");
+                continue;
+            }
+
+            // ---------------- END ----------------
+            if (parts[0].equals("END")) {
+                System.out.println("(AD,2)");
+                break;
+            }
+
+            // ---------------- LABEL HANDLING ----------------
+            // If first token is not instruction → it's a label
+            // Remove it before processing instruction
+            if (!optab.containsKey(parts[0])) {
+                parts = Arrays.copyOfRange(parts, 1, parts.length);
+            }
+
+            // Current instruction
+            String inst = parts[0];
+
+            // ---------------- GENERATE IC ----------------
+            if (optab.containsKey(inst)) {
+
+                // Get opcode representation (e.g., IS,1)
+                String ic = "(" + optab.get(inst) + ")";
+
+                String operand = "";
+
+                // ---------------- OPERAND 1 ----------------
+                if (parts.length > 1) {
+
+                    // If operand is symbol → (S,index)
+                    if (symtab.containsKey(parts[1])) {
+                        int idx = new ArrayList<>(symtab.keySet()).indexOf(parts[1]) + 1;
+                        operand = "(S," + idx + ")";
+                    }
+
+                    // If operand is literal → (L,index)
+                    else if (littab.containsKey(parts[1])) {
+                        int idx = new ArrayList<>(littab.keySet()).indexOf(parts[1]) + 1;
+                        operand = "(L," + idx + ")";
+                    }
+                }
+
+                // ---------------- OPERAND 2 ----------------
+                if (parts.length > 2) {
+
+                    // Check symbol
+                    if (symtab.containsKey(parts[2])) {
+                        int idx = new ArrayList<>(symtab.keySet()).indexOf(parts[2]) + 1;
+                        operand = "(S," + idx + ")";
+                    }
+
+                    // Check literal
+                    else if (littab.containsKey(parts[2])) {
+                        int idx = new ArrayList<>(littab.keySet()).indexOf(parts[2]) + 1;
+                        operand = "(L," + idx + ")";
+                    }
+                }
+
+                // Print Intermediate Code
+                System.out.println(ic + " " + operand);
+            }
+        }
+
+        br.close();
+    }
+
+    // ---------------- LOAD TABLES FROM FILE ----------------
+    static void loadTables() throws Exception {
+
+        BufferedReader br = new BufferedReader(new FileReader("tables.txt"));
+        String line;
+
+        // Mode tells which table we are reading
+        String mode = "";
+
+        while ((line = br.readLine()) != null) {
+
+            // Detect table type
+            if (line.equals("SYMTAB")) {
+                mode = "S";
+                continue;
+            } else if (line.equals("LITTAB")) {
+                mode = "L";
+                continue;
+            } else if (line.equals("POOLTAB")) {
+                mode = "P";
+                continue;
+            }
+
+            // Split line into symbol/literal and address
+            String[] parts = line.split(" ");
+
+            // ---------------- SYMBOL TABLE ----------------
+            if (mode.equals("S")) {
+                symtab.put(parts[0], Integer.parseInt(parts[1]));
+            }
+
+            // ---------------- LITERAL TABLE ----------------
+            else if (mode.equals("L")) {
+                littab.put(parts[0], Integer.parseInt(parts[1]));
+            }
+
+            // POOLTAB not used in IC generation here
+        }
+
+        br.close();
+    }
+}
+
+
+🔥 PASS 1 — What it does (in one line)
+
+Scans the program to assign addresses and build tables (Symbol, Literal, Pool) using a location counter.
+
+🧠 PASS 1 — Step-by-step flow
+Initialize
+Set Location Counter (LC) to 0
+Create empty:
+Symbol Table (labels → addresses)
+Literal Table (literals → addresses, initially unknown)
+Pool Table (tracks literal groups)
+Read program line by line
+Split each line into tokens
+Handle START
+Set LC to the given starting address
+Detect label (symbol)
+If first token is not an instruction/directive → it’s a label
+Enter it in Symbol Table with current LC
+Scan for literals
+If operand like ='5' appears → add to Literal Table
+Address is not assigned yet (mark as -1)
+Handle instructions
+For normal instructions → increment LC by 1
+Handle DS (Define Storage)
+Reserve memory → increase LC by given size
+Handle LTORG
+Assign addresses to all pending literals
+Update Pool Table
+Handle END
+Assign addresses to remaining literals
+Finish Pass 1
+✅ Output of Pass 1
+Symbol Table
+Literal Table
+Pool Table
+Final LC values
+🔥 PASS 2 — What it does (in one line)
+
+Uses tables from Pass 1 to generate Intermediate Code by replacing symbols and literals with indices.
+
+🧠 PASS 2 — Step-by-step flow
+Load tables
+Read Symbol Table and Literal Table from Pass 1
+Read program again
+Process line by line
+Handle START
+Generate: (AD,1) (C,value)
+Remove label
+If line starts with label → ignore it for processing
+Identify instruction
+Look up opcode in Opcode Table
+Process operands
+If operand is:
+Symbol → (S,index)
+Literal → (L,index)
+Constant → (C,value)
+Generate Intermediate Code
+
+Format:
+
+(Type,Opcode) Operand1 Operand2
+Handle END
+Generate (AD,2) and stop
+✅ Output of Pass 2
+Intermediate Code (IC)
+🔥 Example (you should mention one)
+
+Input:
+
+MOVER AREG, ='5'
+
+Pass 1:
+
+literal added → ='5'
+
+Pass 2:
+
+(IS,4) (L,1)
+
+
+OUTPUT EXPLANATION
+
+
+
+🔥 PASS 1 OUTPUT (What it means)
+📌 Symbol Table
+LOOP -> 400
+NEXT -> 402
+RESULT -> 405
+
+👉 Meaning:
+
+LOOP label is at memory address 400
+NEXT label is at 402
+RESULT variable is at 405
+🧠 How this came
+
+Your program (roughly):
+
+START 400   → LC = 400
+LOOP READ A → LOOP = 400
+ADD A B     → LC = 401
+NEXT SUB A B→ NEXT = 402
+...
+RESULT DS 1 → RESULT = 405
+
+👉 So symbol table = labels + their addresses
+
+📌 Literal Table
+(empty)
+
+👉 Means:
+
+No literals like ='5', ='1' were used
+So nothing to store
+📌 Pool Table
+[0, 0]
+
+👉 This is slightly suspicious but acceptable
+
+First 0 → start of first literal pool
+Second 0 → no literals added
+
+👉 Basically:
+
+“No literals → no meaningful pools”
+
+🔥 PASS 2 OUTPUT (IC)
+📌 Line 1
+(AD,1) (C,400)
+
+👉 START 400
+
+AD → Assembler Directive
+1 → START
+(C,400) → constant value
+📌 Line 2
+(IS,9)
+
+👉 READ A
+
+IS → Imperative Statement
+9 → opcode for READ
+No operand printed (your code ignores A)
+📌 Line 3
+(IS,1)
+
+👉 ADD A B
+
+1 → opcode for ADD
+Operands missing (your code limitation)
+📌 Line 4
+(IS,2)
+
+👉 SUB A B
+
+2 → opcode for SUB
+📌 Line 5
+(IS,11) (S,3)
+
+👉 STORE A RESULT
+
+11 → STORE instruction
+(S,3) → RESULT is symbol index 3
+
+👉 Symbol Table:
+
+LOOP → 1
+NEXT → 2
+RESULT → 3
+📌 Line 6
+(IS,0)
+
+👉 STOP
+
+0 → opcode for STOP
+📌 Line 7
+(AD,2)
+
+👉 END
+
+AD → directive
+2 → END
+💣 Brutal Truth (important)
+
+Your IC is incomplete
+
+👉 Missing:
+
+Registers (AREG, BREG)
+First operands (A, B)
+❌ Example problem:
+ADD A B
+
+Your output:
+
+(IS,1)
+
+👉 But correct IC should be something like:
+
+(IS,1) (S,1) (S,2)
+🎯 What you should say in viva
+
+“Pass 1 generates symbol table with addresses. Pass 2 converts instructions into intermediate code using opcode table and replaces symbols with their indices.”
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+ASSIGNMENT 2 
+(requires input macro.txt)
+
+
+import java.io.*;
+import java.util.*;
+
+public class MacroProcessor {
+
+    // -------- MNT Entry Structure --------
+    // This class represents one entry in Macro Name Table
+    static class MNTEntry {
+        int index;        // Serial number of macro
+        String name;      // Macro name
+        int mdtIndex;     // Starting index of macro in MDT
+        String params;    // Parameters (A,B)
+
+        MNTEntry(int index, String name, int mdtIndex, String params) {
+            this.index = index;
+            this.name = name;
+            this.mdtIndex = mdtIndex;
+            this.params = params;
+        }
+    }
+
+    // MDT (Macro Definition Table)
+    // Stores actual macro body line by line
+    static List<String> MDT = new ArrayList<>();
+
+    // MNT (Macro Name Table)
+    // Stores macro details (name, index, parameters)
+    static List<MNTEntry> MNT = new ArrayList<>();
+
+    public static void main(String[] args) throws Exception {
+
+        // -------- STEP 1: READ INPUT FILE --------
+        List<String> code = new ArrayList<>();
+        BufferedReader br = new BufferedReader(new FileReader("macro.txt"));
+        String line;
+
+        // Read each line from file and store in list
+        while ((line = br.readLine()) != null) {
+            code.add(line.trim());
+        }
+        br.close();
+
+        // -------- PASS 1: BUILD MNT & MDT --------
+        // Pass 1 scans macro definitions and stores them
+
+        int i = 0;
+
+        while (i < code.size()) {
+
+            // Check if line starts macro definition
+            if (code.get(i).equals("MACRO")) {
+
+                i++;
+
+                // Next line contains macro name + parameters
+                String[] parts = code.get(i).split(" ");
+                String name = parts[0];
+
+                // Collect parameters (A B → A,B)
+                String params = "";
+                for (int k = 1; k < parts.length; k++) {
+                    params += parts[k];
+                    if (k != parts.length - 1) params += ",";
+                }
+
+                // Create entry in MNT
+                // index = macro number
+                // MDT index = current size of MDT (starting position)
+                MNT.add(new MNTEntry(MNT.size() + 1, name, MDT.size(), params));
+
+                i++;
+
+                // Store macro body into MDT until MEND
+                while (!code.get(i).equals("MEND")) {
+                    MDT.add(code.get(i));
+                    i++;
+                }
+
+                // Add MEND also to MDT
+                MDT.add("MEND");
+            }
+
+            i++;
+        }
+
+        // -------- PASS 2: EXPAND MACROS --------
+        // Replace macro calls with actual expanded code
+
+        System.out.println("Expanded Code:\n");
+
+        i = 0;
+
+        while (i < code.size()) {
+
+            String curr = code.get(i);
+
+            // Skip macro definition part
+            if (curr.equals("MACRO")) {
+                while (!code.get(i).equals("MEND")) {
+                    i++;
+                }
+            }
+            else {
+
+                // Split line into tokens
+                String[] parts = curr.split(" ");
+
+                // Check if current line is a macro call
+                MNTEntry entry = null;
+
+                for (MNTEntry e : MNT) {
+                    if (e.name.equals(parts[0])) {
+                        entry = e;
+                        break;
+                    }
+                }
+
+                // If macro found → expand it
+                if (entry != null) {
+
+                    int j = entry.mdtIndex;
+
+                    // Traverse MDT from starting index
+                    while (!MDT.get(j).equals("MEND")) {
+
+                        String temp = MDT.get(j);
+
+                        // -------- PARAMETER REPLACEMENT --------
+                        // Replace formal parameters (A, B)
+                        // with actual arguments from macro call
+
+                        if (parts.length > 1)
+                            temp = temp.replace("A", parts[1]);
+
+                        if (parts.length > 2)
+                            temp = temp.replace("B", parts[2]);
+
+                        // Print expanded line
+                        System.out.println(temp);
+
+                        j++;
+                    }
+
+                } else {
+                    // If not a macro call → print line as it is
+                    System.out.println(curr);
+                }
+            }
+
+            i++;
+        }
+
+        // -------- PRINT MNT --------
+        System.out.println("\nMNT:");
+        System.out.println("Index\tName\tMDT Index\tParameters");
+
+        for (MNTEntry e : MNT) {
+            System.out.println(e.index + "\t" + e.name + "\t" + e.mdtIndex + "\t\t" + e.params);
+        }
+
+        // -------- PRINT MDT --------
+        System.out.println("\nMDT:");
+        System.out.println("Index\tDefinition");
+
+        for (int k = 0; k < MDT.size(); k++) {
+            System.out.println(k + "\t" + MDT.get(k));
+        }
+    }
+}
+
+
+$$ macro.txt
+
+MACRO
+SWAP A B
+TEMP A
+A B
+B TEMP
+MEND
+START
+SWAP X Y
+END
+
+
+
+🔥 Two-Pass Macro Processor (Short Flow)
+🟢 Pass 1:
+Read input line by line
+When MACRO found:
+Store macro name + parameters in MNT
+Store macro body in MDT
+Continue till MEND
+🔵 Pass 2:
+Read program again
+Skip macro definitions
+When macro call found:
+Look up in MNT
+Expand using MDT
+Replace parameters (A→X, B→Y)
+Print expanded code
+🎯 One-line answer (viva)
+
+“Pass 1 stores macro definitions in MNT and MDT, and Pass 2 expands macro calls by replacing parameters.”
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Assignment No.3 
+For parts of speech for subset of ENGLISH language without using SYMBOL TABLE
+
+%{
+    #include <stdio.h>
+%}
+
+%%
+
+"car"|"House"            {printf("Noun: %s",yytext);}
+"he"|"she"               {printf("Pronoun: %s",yytext);}
+"run"|"go"               {printf("Verb: %s",yytext);}
+"running"|"playing"      {printf("Adverb: %s",yytext);}
+
+[a-zA-Z]+                {printf("UnKnown: %s",yytext);}
+[\t\n]+                  ;
+
+%%
+
+int yywrap() {
+    return 1;
+}
+
+int main() {
+    printf("Enter sentence:\n");
+    yylex();
+    return 0;
+}
+
+------------------------------------------------------------------------------
+%{
+  #include <stdio.h>
+%}
+
+%%
+
+"if"|"int"|"else"|"float"        {printf("Keyword: %s",yytext);}
+[a-zA-Z_][a-zA-Z0-9_]*           {printf("Identifier: %s",yytext);}
+[0-9]+(\.[0-9]+)?                 {printf("Number: %s",yytext);}
+"<"|">"|"=="|"<="|">="            {printf("Relational Operator: %s",yytext);}
+"+"|"-"|"*"|"%"                   {printf("Arithmetic Operator: %s",yytext);}
+[\t\n]                            ;
+%%
+
+int yywrap(){
+    return 1;
+}
+
+int main(){
+    yylex();
+    return 0;
+}
+-----------------------------------------------------------------------------------
+%{
+#include <stdio.h>
+#include <string.h>
+
+struct sym {
+    char name[20];
+} table[100];
+
+int count = 0;
+
+// Function to add identifier to symbol table
+void add(char *id) {
+    // Check if already exists
+    for(int i = 0; i < count; i++) {
+        if(strcmp(table[i].name, id) == 0)
+            return;
+    }
+
+    // Add new identifier
+    strcpy(table[count].name, id);
+    count++;
+}
+%}
+
+%%
+
+
+[a-zA-Z_][a-zA-Z0-9_]*   {
+                            add(yytext);
+                            printf("Value Added: %s\n", yytext);
+                        }
+
+
+[ \t\n]+                 ;
+
+%%
+
+// Required function for flex
+int yywrap() {
+    return 1;
+}
+
+int main() {
+    printf("Enter input:\n");
+
+    yylex();   // Start scanning
+
+    // Print symbol table
+    printf("\n--- SYMBOL TABLE ---\n");
+    for(int i = 0; i < count; i++) {
+        printf("%d : %s\n", i+1, table[i].name);
+    }
+
+    return 0;
+}
+--------------------------------------------------------------------------------------
+How To Run Code 
+flex file.l
+gcc lex.yy.c -o output
+./output
+---------------------------------------------------------------------------------------
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ASSIGNMENT 4 
+
+4.A - Arithmetic Expression Evaluator
+Purpose: Evaluates arithmetic expressions using YACC with operator precedence.
+
+LEX (calc.l)
+%{
+#include "calc.tab.h"
+#include <stdlib.h>
+%}
+
+%%
+
+[0-9]+      { yylval = atoi(yytext); return NUMBER; }
+
+"+"         { return '+'; }
+"-"         { return '-'; }
+"*"         { return '*'; }
+"/"         { return '/'; }
+
+"("         { return '('; }
+")"         { return ')'; }
+
+[ \t\n]+    ;
+
+%%
+
+int yywrap(){
+    return 1;
+}
+
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+
+
+%{
+#include "calc.tab.h"   // Header generated by bison
+#include <stdlib.h>     // For atoi()
+%}
+
+%%
+
+// Match integers and return NUMBER token
+[0-9]+      {
+                yylval = atoi(yytext);   // Convert string to integer
+                return NUMBER;
+            }
+
+// Return operators directly
+"+"         { return '+'; }
+"-"         { return '-'; }
+"*"         { return '*'; }
+"/"         { return '/'; }
+
+// Parentheses
+"("         { return '('; }
+")"         { return ')'; }
+
+// Ignore spaces and newlines
+[ \t\n]+    ;
+
+%%
+
+// Required function
+int yywrap(){
+    return 1;
+}
+
+
+-------------------------------------------------------------------->>>>>>>>>>
+YACC (calc.y)
+
+
+%{
+#include <stdio.h>
+#include <stdlib.h>
+
+int yylex();
+void yyerror(const char *s);
+%}
+
+%token NUMBER
+
+%left '+' '-'
+%left '*' '/'
+
+%%
+
+input:
+        exp { printf("Result: %d\n", $1); }
+        ;
+
+exp:
+        exp '+' exp   { $$ = $1 + $3; }
+      | exp '-' exp   { $$ = $1 - $3; }
+      | exp '*' exp   { $$ = $1 * $3; }
+      | exp '/' exp   { $$ = $1 / $3; }
+      | '(' exp ')'   { $$ = $2; }
+      | NUMBER        { $$ = $1; }
+      ;
+
+%%
+
+void yyerror(const char *s){
+    printf("Error: %s\n", s);
+}
+
+int main(){
+    printf("Enter expression:\n");
+    yyparse();
+    return 0;
+}
+
+
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+
+%{
+#include <stdio.h>
+#include <stdlib.h>
+
+int yylex();                    // Lexer function
+void yyerror(const char *s);   // Error handler
+%}
+
+// Token declaration
+%token NUMBER
+
+// Operator precedence
+%left '+' '-'
+%left '*' '/'
+
+%%
+
+// Start rule
+input:
+        exp { printf("Result: %d\n", $1); }   // Print final result
+        ;
+
+// Expression rules
+exp:
+        exp '+' exp   { $$ = $1 + $3; }   // Addition
+      | exp '-' exp   { $$ = $1 - $3; }   // Subtraction
+      | exp '*' exp   { $$ = $1 * $3; }   // Multiplication
+      | exp '/' exp   { $$ = $1 / $3; }   // Division
+      | '(' exp ')'   { $$ = $2; }        // Parentheses
+      | NUMBER        { $$ = $1; }        // Number
+      ;
+
+%%
+
+// Error handling
+void yyerror(const char *s){
+    printf("Error: %s\n", s);
+}
+
+int main(){
+    printf("Enter expression:\n");
+    yyparse();   // Start parsing
+    return 0;
+}
+
+
+
+//////////
+/*
+▶️ How to Run
+bison -d calc.y
+flex calc.l
+gcc calc.tab.c lex.yy.c -o calc
+./calc
+🧪 Example
+
+Input:
+
+2 + 3 * 4
+
+Output:
+
+Result: 14
+*/
+
+
+
+
+
+$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
+
+4B. Identifier Validation Progra
+Purpose: Checks whether a given string is a valid identifier.
+
+LEX (var.l)
+
+%{
+#include "var.tab.h"
+#include <stdio.h>
+%}
+
+%%
+
+[a-zA-Z_][a-zA-Z0-9_]*      { return ID; }
+.                           { return yytext[0]; }
+
+%%
+
+int yywrap(){
+    return 1;
+}
+
+--------------------------------------------------->
+
+YACC (var.y)
+
+%{
+#include <stdio.h>
+
+int yylex();
+void yyerror(const char *s);
+%}
+
+%token ID
+
+%%
+
+input:
+      ID { printf("Valid Identifier"); }
+      ;
+
+%%
+
+void yyerror(const char *s){
+    printf("Invalid name");
+}
+
+int main(){
+    printf("Enter String:\n");
+    yyparse();
+    return 0;
+}
+
+
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+
+LEX (var.l)
+
+%{
+#include "var.tab.h"   // Generated by bison (token definitions)
+#include <stdio.h>
+%}
+
+%%
+
+// Match valid identifier:
+// starts with letter or underscore
+// followed by letters/digits/underscore
+[a-zA-Z_][a-zA-Z0-9_]*      { return ID; }
+
+// Any other character → return as it is
+// This will trigger error in parser
+.                           { return yytext[0]; }
+
+%%
+
+// Required function for flex
+int yywrap(){
+    return 1;
+}
+----------------------------------------->
+
+YACC (var.y)
+
+%{
+#include <stdio.h>
+
+int yylex();                  // Lexer function
+void yyerror(const char *s);  // Error function
+%}
+
+// Token declaration
+%token ID
+
+%%
+
+// Grammar rule:
+// Accept only valid identifier
+input:
+      ID { printf("Valid Identifier"); }
+      ;
+
+%%
+
+// Error handler (called when input doesn't match grammar)
+void yyerror(const char *s){
+    printf("Invalid name");
+}
+
+int main(){
+    printf("Enter String:\n");
+    yyparse();   // Start parsing
+    return 0;
+}
+
+
+
+////
+COMMANDS TO RUN
+bison -d var.y
+flex var.l
+gcc var.tab.c lex.yy.c -o var
+./var
+🧪 4️⃣ INPUT & OUTPUT
+✅ Case 1: Valid Identifier
+
+Input:
+
+temp1
+
+Output:
+
+Enter String:
+Valid Identifier
+
+
+
+
+$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
+
+4C.  Built-in Functions (sqrt & strlen)
+Purpose: Evaluates built-in functions like sqrt() and strlen().
+
+
+LEX (built1.l)
+
+%{
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include "built1.tab.h"
+%}
+
+%%
+
+"sqrt"    { return SQRT; }
+"strlen"  { return STRLEN; }
+
+[0-9]+    { yylval = atoi(yytext); return NUMBER; }
+
+\"[^\"]*\" { yylval = strlen(yytext) - 2; return NUMBER; }
+
+[\t\n]     ;
+.          { return yytext[0]; }
+
+%%
+
+int yywrap(){
+    return 1;
+}
+
+-------------------------------->
+
+YACC (built1.y)
+
+%{
+#include <stdio.h>
+#include <math.h>
+
+int yylex();
+void yyerror(const char *s);
+%}
+
+%token NUMBER SQRT STRLEN
+
+%%
+
+input:
+      SQRT '(' NUMBER ')' { printf("SQRT Of Number: %lf\n", sqrt($3)); }
+    | STRLEN '(' NUMBER ')' { printf("Length: %d", $3); }
+    ;
+
+%%
+
+void yyerror(const char *s){
+    printf("Error");
+}
+
+int main(){
+    yyparse();
+    return 0;
+}
+
+
+
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+
+LEX (built1.l)
+
+%{
+#include <stdio.h>
+#include <string.h>     // For strlen()
+#include <stdlib.h>     // For atoi()
+#include "built1.tab.h" // Token definitions from YACC
+%}
+
+%%
+
+// Match keyword "sqrt"
+"sqrt"    { return SQRT; }
+
+// Match keyword "strlen"
+"strlen"  { return STRLEN; }
+
+// Match integer numbers
+[0-9]+    {
+              yylval = atoi(yytext);   // Convert string → integer
+              return NUMBER;
+          }
+
+// Match string like "hello"
+\"[^\"]*\" {
+              yylval = strlen(yytext) - 2;  
+              // strlen("hello") = 7 including quotes
+              // subtract 2 → actual length = 5
+              return NUMBER;
+           }
+
+// Ignore spaces, tabs, newlines
+[\t\n]     ;
+
+// Return any other character like ( ) 
+.          { return yytext[0]; }
+
+%%
+
+int yywrap(){
+    return 1;
+}
+
+------------------------>
+
+YACC (built1.y)
+
+%{
+#include <stdio.h>
+#include <math.h>   // For sqrt()
+
+int yylex();
+void yyerror(const char *s);
+%}
+
+// Tokens from LEX
+%token NUMBER SQRT STRLEN
+
+%%
+
+// Grammar rules
+input:
+      SQRT '(' NUMBER ')' {
+            printf("SQRT Of Number: %lf\n", sqrt($3));
+            // Example: sqrt(25) → sqrt(25) = 5.0
+      }
+    | STRLEN '(' NUMBER ')' {
+            printf("Length: %d", $3);
+            // Example: strlen("hello") → 5
+      }
+    ;
+
+%%
+
+// Error handler
+void yyerror(const char *s){
+    printf("Error");
+}
+
+int main(){
+    yyparse();   // Start parsing input
+    return 0;
+}
+
+
+//////////
+
+COMMANDS TO RUN
+bison -d built1.y
+flex built1.l
+gcc built1.tab.c lex.yy.c -o built -lm
+./built
+
+👉 -lm is mandatory (math library for sqrt())
+
+🧪 4️⃣ INPUT & OUTPUT
+✅ Example 1: sqrt
+
+Input:
+
+sqrt(25)
+
+Output:
+
+SQRT Of Number: 5.000000
+✅ Example 2: strlen
+
+Input:
+
+strlen("hello")
+
+Output:
+
+Length: 5
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ASSIGNMENT 5
+
+import java.util.*;  // Import utilities like List, Stack, Map, Scanner
+
+public class five1 {
+
+    static int tempCount = 1;  // Counter to generate temporary variables (t1, t2, ...)
+
+    static String newTemp() {
+        return "t" + (tempCount++);  // Returns new temp variable and increments counter
+    }
+
+    static void generateTAC(String expr) {
+        expr = expr.replaceAll(" ", "");  // Remove all spaces from input
+
+        String lhs = null, rhs;  // lhs = left-hand side, rhs = right-hand side
+
+        if (expr.contains("=")) {
+            String[] parts = expr.split("=");  // Split expression into LHS and RHS
+            lhs = parts[0];  // Variable to assign result
+            rhs = parts[1];  // Expression to evaluate
+        } else {
+            rhs = expr;  // If no assignment, treat whole expression as RHS
+        }
+
+        // ================= TOKENIZATION =================
+        // Convert expression string into tokens (operands and operators)
+        List<String> tokens = new ArrayList<>();
+        StringBuilder temp = new StringBuilder();  // Temporary builder for operands
+
+        for (char c : rhs.toCharArray()) {  // Traverse each character
+            if (Character.isLetterOrDigit(c)) {
+                temp.append(c);  // Build operand (variable or number)
+            } else {
+                if (temp.length() > 0) {
+                    tokens.add(temp.toString());  // Add completed operand
+                    temp.setLength(0);  // Reset temp
+                }
+                tokens.add(String.valueOf(c));  // Add operator as separate token
+            }
+        }
+        if (temp.length() > 0) tokens.add(temp.toString());  // Add last operand if exists
+
+        // ================= PRECEDENCE =================
+        // Define operator precedence
+        Map<String, Integer> prec = new HashMap<>();
+        prec.put("+", 1);  // Low priority
+        prec.put("-", 1);
+        prec.put("*", 2);  // High priority
+        prec.put("/", 2);
+
+        // ================= STACKS =================
+        Stack<String> val = new Stack<>();  // Value stack (operands and temp results)
+        Stack<String> op = new Stack<>();   // Operator stack
+
+        // ================= CORE LOGIC =================
+        for (String token : tokens) {
+
+            if (token.matches("[A-Za-z0-9]+")) {
+                val.push(token);  // If operand → push to value stack
+            }
+
+            else if (token.equals("(")) {
+                op.push(token);  // Push opening bracket to operator stack
+            }
+
+            else if (token.equals(")")) {
+                // Process until matching '(' is found
+                while (!op.peek().equals("(")) {
+                    process(val, op);
+                }
+                op.pop();  // Remove '('
+            }
+
+            else { // operator (+, -, *, /)
+
+                // Process operators with higher or equal precedence first
+                while (!op.isEmpty() && !op.peek().equals("(") &&
+                        prec.get(op.peek()) >= prec.get(token)) {
+                    process(val, op);
+                }
+
+                op.push(token);  // Push current operator
+            }
+        }
+
+        // Process remaining operators
+        while (!op.isEmpty()) {
+            process(val, op);
+        }
+
+        String result = val.pop();  // Final result stored in value stack
+
+        // Print final assignment
+        if (lhs != null) {
+            System.out.println(lhs + " = " + result);
+        } else {
+            System.out.println(result);
+        }
+    }
+
+    // ================= PROCESS FUNCTION =================
+    // Generates TAC for one operation
+    static void process(Stack<String> val, Stack<String> op) {
+        String b = val.pop();  // Second operand
+        String a = val.pop();  // First operand
+        String operator = op.pop();  // Operator
+
+        String t = newTemp();  // Generate new temporary variable
+
+        // Print TAC instruction
+        System.out.println(t + " = " + a + " " + operator + " " + b);
+
+        val.push(t);  // Push result back to value stack
+    }
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);  // Input scanner
+
+        System.out.print("Enter expression: ");
+        String expr = sc.nextLine();  // Read input expression
+
+        generateTAC(expr);  // Generate Three Address Code
+    }
+}
+
+
+//Input : a = b + c * d
+
+
+
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+ASSIGNMENT 6
+
+import java.util.*;            // For List, Map, Set, Scanner
+import java.util.regex.*;     // For Pattern & Matcher (used in dead code elimination)
+
+public class Six{
+
+    // Check if expression is constant (like 2+3*4)
+    static boolean isConstant(String expr) {
+        // Regex checks: only numbers (+ optional decimals) with operators
+        // Example:
+        // "2+3*4"  -> true
+        // "t1+3"   -> false
+        return expr.matches("\\d+(\\.\\d+)?([+\\-*/]\\d+(\\.\\d+)?)*");
+    }
+
+    // Evaluate constant expression
+    static String evaluate(String expr) {
+        try {
+            // Uses JavaScript engine to evaluate expression
+            // Example:
+            // "2*3" -> "6"
+            // "10+5" -> "15"
+            return String.valueOf((int) new javax.script.ScriptEngineManager()
+                    .getEngineByName("JavaScript")
+                    .eval(expr));
+        } catch (Exception e) {
+            // If evaluation fails, return original expression
+            return expr;
+        }
+    }
+
+    // Algebraic simplification
+    static String simplify(String expr) {
+
+        // -------- MULTIPLICATION RULES --------
+        if (expr.contains("*")) {
+            String[] parts = expr.split("\\*"); // Split into operands
+
+            // Example:
+            // "1*x" -> ["1","x"]
+            // "x*1" -> ["x","1"]
+
+            if (parts.length == 2) {
+                if (parts[0].equals("1")) return parts[1]; // 1*x -> x
+                if (parts[1].equals("1")) return parts[0]; // x*1 -> x
+            }
+        }
+
+        // -------- ADDITION RULES --------
+        if (expr.contains("+")) {
+            String[] parts = expr.split("\\+");
+
+            // Example:
+            // "0+x" -> ["0","x"]
+            // "x+0" -> ["x","0"]
+
+            if (parts.length == 2) {
+                if (parts[0].equals("0")) return parts[1]; // 0+x -> x
+                if (parts[1].equals("0")) return parts[0]; // x+0 -> x
+            }
+        }
+
+        // If no rule applies → return original
+        // Example: "5*3" stays "5*3"
+        return expr;
+    }
+
+    // =========================
+    // OPTIMIZATION
+    // =========================
+    static List<String> optimizeTAC(List<String> tac) {
+
+        Map<String, String> values = new HashMap<>(); // Stores known values
+        // Example: { t1 -> 6, t2 -> 6 }
+
+        List<String> optimized = new ArrayList<>();   // Stores optimized TAC
+
+        for (String line : tac) {
+
+            // If line is not assignment → keep as it is
+            if (!line.contains("=")) {
+                optimized.add(line);
+                continue;
+            }
+
+            // Split into LHS and RHS
+            String[] parts = line.split("=");
+            String left = parts[0].trim();              // Example: "t1"
+            String right = parts[1].trim().replace(" ", ""); // Example: "2*3"
+
+            // -------- COPY PROPAGATION --------
+            // Replace variables with known values
+            for (String var : values.keySet()) {
+                if (right.contains(var)) {
+                    right = right.replace(var, values.get(var));
+                }
+            }
+
+            // Example:
+            // t2 = t1 + 0  → t2 = 6 + 0 (if t1 = 6)
+
+            // -------- SIMPLIFICATION --------
+            right = simplify(right);
+
+            // Example:
+            // 6+0 → 6
+            // 6*1 → 6
+
+            // -------- CONSTANT FOLDING --------
+            if (isConstant(right)) {
+                right = evaluate(right);
+            }
+
+            // Example:
+            // 2*3 → 6
+
+            // Store computed value for future use
+            values.put(left, right);
+
+            // Example:
+            // values = { t1->6, t2->6 }
+
+            // Add optimized instruction
+            optimized.add(left + " = " + right);
+        }
+
+        return optimized;
+    }
+
+    // =========================
+    // DEAD CODE ELIMINATION
+    // =========================
+    static List<String> deadCodeElimination(List<String> tac) {
+
+        Set<String> used = new HashSet<>();   // Variables that are needed
+        List<String> result = new ArrayList<>(); // Final optimized TAC
+
+        // Step 1: Start from last line (final output variable)
+        if (!tac.isEmpty()) {
+            String last = tac.get(tac.size() - 1);
+
+            if (last.contains("=")) {
+                used.add(last.split("=")[0].trim());
+            }
+        }
+
+        // Example:
+        // Last line: a = 6
+        // used = { a }
+
+        // Step 2: Traverse BACKWARD
+        for (int i = tac.size() - 1; i >= 0; i--) {
+            String line = tac.get(i);
+
+            // If not assignment → keep
+            if (!line.contains("=")) {
+                result.add(line);
+                continue;
+            }
+
+            String[] parts = line.split("=");
+            String left = parts[0].trim();   // Variable
+            String right = parts[1].trim();  // Expression
+
+            // Step 3: Check if variable is used
+            if (used.contains(left)) {
+                result.add(line); // Keep this line
+
+                // Step 4: Extract variables from RHS
+                Matcher m = Pattern.compile("[a-zA-Z]\\w*").matcher(right);
+
+                while (m.find()) {
+                    used.add(m.group()); // Add dependencies
+                }
+            }
+
+            // Example:
+            // a = t3 → used = {a, t3}
+            // t3 = t2*4 → used = {a, t3, t2}
+        }
+
+        // Reverse because we processed backward
+        Collections.reverse(result);
+
+        return result;
+    }
+
+    // =========================
+    // MAIN
+    // =========================
+    public static void main(String[] args) {
+
+        Scanner sc = new Scanner(System.in);
+        List<String> tac = new ArrayList<>();
+
+        System.out.println("Enter TAC (empty line to stop):");
+
+        // Read multiple TAC lines
+        while (true) {
+            String line = sc.nextLine();
+            if (line.isEmpty()) break; // Stop when empty line
+            tac.add(line);
+        }
+
+        // Step 1: Optimize TAC
+        List<String> opt = optimizeTAC(tac);
+
+        // Step 2: Remove dead code
+        List<String> finalTac = deadCodeElimination(opt);
+
+        System.out.println("\nOptimized TAC:");
+
+        // Print final result
+        for (String line : finalTac) {
+            System.out.println(line);
+        }
+    }
+}
+
+
+
+-------------------------------------------------------------------
+Input For This: t1 = 2 * 3
+t2 = t1 + 0
+t3 = t2 * 1
+a = t3
+_______________________________________________________________
+ 
